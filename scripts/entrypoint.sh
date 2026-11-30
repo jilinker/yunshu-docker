@@ -28,6 +28,15 @@ done
 cp /usr/local/share/yunshu-state-defaults/config/version.ini /var/lib/yunshu/config/version.ini
 chown -R yunshu:yunshu /var/lib/yunshu/logs /var/lib/yunshu/tmp
 
+# 预写入企业代码避免首次启动进入带失效参数的登录页
+python3 /usr/local/bin/init-yunshu-config.py
+mkdir -p /home/yunshu/.config/YunshuCross
+chown yunshu:yunshu /home/yunshu/.config /home/yunshu/.config/YunshuCross
+if [[ -e /home/yunshu/.config/YunshuCross/config.json ]]; then
+    chown yunshu:yunshu /home/yunshu/.config/YunshuCross/config.json
+fi
+unset YUNSHU_CORP_CODE
+
 if [[ -n ${VNC_PASSWORD_FILE:-} ]]; then
     VNC_PASSWORD=$(cat "$VNC_PASSWORD_FILE")
 fi

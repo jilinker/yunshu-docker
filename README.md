@@ -1,9 +1,9 @@
 # 云枢 Docker
 
-在 Ubuntu 24.04 ARM64 容器中运行云枢（Yunshu），通过浏览器完成登录，并使用 Dante SOCKS5 访问容器可达的网络。
+在 Ubuntu 24.04 容器中运行云枢（Yunshu），通过浏览器完成登录，并使用 Dante SOCKS5 访问容器可达的网络。
 
-- **客户端版本**：`2.3.10.47`，基于 insta360 ARM64 安装包。
-- **镜像架构**：`linux/arm64`，已在 Apple Silicon + OrbStack 验证。
+- **客户端版本**：`2.3.10.47`，基于 insta360 官方 `arm64` / `amd64` 安装包。
+- **镜像架构**：`linux/arm64`、`linux/amd64`（多架构 manifest 镜像）。
 - **代理端口**：容器内固定为 `7171/TCP`。
 - **图形界面**：easy-novnc + TigerVNC + flwm，无需安装完整桌面环境。
 
@@ -14,17 +14,16 @@
 ### 1. 拉取镜像
 
 ```sh
-docker pull --platform linux/arm64 \
+docker pull \
   crpi-bqdmpalw8hu6it5q.cn-shenzhen.personal.cr.aliyuncs.com/jaelinker_public/yunshu-docker:2.3.10.47
 ```
 
-提供 `2.3.10.47` 和 `latest` 标签。建议使用版本标签，方便保持部署版本一致。当前仅提供 ARM64 镜像。
+提供 `2.3.10.47` 和 `latest` 多架构标签（支持 `linux/arm64` 与 `linux/amd64`，Docker 会按宿主机架构自动选择，如需跨架构运行可额外指定 `--platform linux/arm64` 或 `--platform linux/amd64`）。建议使用版本标签，方便保持部署版本一致。
 
 ### 2. 启动容器
 
 ```sh
 docker run -d --name yunshu \
-  --platform linux/arm64 \
   --device /dev/net/tun \
   --cap-add NET_ADMIN \
   --shm-size 256m \
@@ -57,6 +56,15 @@ docker exec yunshu cat /home/yunshu/.vnc/initial-password
 打开 [浏览器 GUI](http://127.0.0.1:6080)，输入 VNC 密码连接桌面，再在云枢客户端中登录账号并点击“立即接入”。客户端显示“成功连接内网”后，再测试企业目标。
 
 VNC 密码只用于连接桌面，与云枢账号密码无关。未指定时自动生成，首次密码保存在 HOME 卷中，重启后保持不变。传统 VNC 认证只使用密码的**前 8 个字符**。
+
+#### 指定企业代码（可选）
+
+容器启动前会自动检查 `/home/yunshu/.config/YunshuCross/config.json` 中的 `yunshuCorpcode`。未设置且尚未持久化时，会回填 `/var/lib/yunshu/config/app_config.json` 里的默认企业代码（当前安装包为 `insta360`），避免首次启动进入带失效参数的企业代码输入页。
+
+如需在启动时显式指定或覆盖企业代码，可通过环境变量 `YUNSHU_CORP_CODE` 传入：
+
+- **Docker run**：在启动命令中加入 `-e YUNSHU_CORP_CODE='your-corp-code'`。
+- **Docker Compose**：[compose.yaml](compose.yaml) 已透传 `YUNSHU_CORP_CODE`，在 `.env` 中设置 `YUNSHU_CORP_CODE=your-corp-code` 后执行 `docker compose up -d --no-build yunshu`。
 
 #### 指定 VNC 密码
 
@@ -140,24 +148,37 @@ docker compose exec -T yunshu cat /home/yunshu/.vnc/initial-password
 | `WEB_PORT` | `6080` | 宿主机浏览器 GUI 端口 |
 | `VNC_PORT` | `5901` | 宿主机 VNC 端口 |
 | `VNC_SIZE` | `1280x800` | 虚拟桌面分辨率 |
-| `YUNSHU_DEB_SHA256` | 当前安装包校验值 | 仅用于本地构建 |
+| `YUNSHU_CORP_CODE` | 空（首次启动回填安装包内默认值） | 预置或覆盖客户端企业代码 |
+| `YUNSHU_DEB_SHA256` | 空（留空按架构自动匹配） | 仅在使用自定义 `installers/yunshu.deb` 构建时覆盖校验值 |
+| `YUNSHU_DEB_SHA256_ARM64` | 当前 ARM64 安装包校验值 | `arm64` 构建默认校验值 |
+| `YUNSHU_DEB_SHA256_AMD64` | 当前 AMD64 安装包校验值 | `amd64` 构建默认校验值 |
 
 `docker run` 示例使用 `yunshu-home`、`yunshu-state` 卷；Compose 默认使用带项目名前缀的独立卷。切换启动方式时，应明确复用原卷，避免启动到新的客户端状态。
 
 ## 本地构建
 
-准备 ARM64 Docker 环境，并将安装包放入 `installers/yunshu.deb`：
+将对应架构的安装包放入 `installers/` 目录（保留官方文件名 `*_<arch>_*.deb`，或单架构场景命名为 `installers/yunshu.deb`）：
 
 ```sh
-cp /path/to/insta360_yunshu_2.3.10.47_arm64_insta360.deb installers/yunshu.deb
+cp /path/to/insta360_yunshu_2.3.10.47_arm64_insta360.deb installers/
+cp /path/to/insta360_yunshu_2.3.10.47_amd64_insta360.deb installers/
+
+# 单架构本地构建
 YUNSHU_IMAGE=yunshu:2.3.10.47 docker compose build
 YUNSHU_IMAGE=yunshu:2.3.10.47 docker compose up -d --no-build
+
+# 双架构多平台构建并推送
+docker buildx build --platform linux/amd64,linux/arm64 \
+  -t crpi-bqdmpalw8hu6it5q.cn-shenzhen.personal.cr.aliyuncs.com/jaelinker_public/yunshu-docker:2.3.10.47 \
+  -t crpi-bqdmpalw8hu6it5q.cn-shenzhen.personal.cr.aliyuncs.com/jaelinker_public/yunshu-docker:latest \
+  --push .
 ```
 
 当前安装包 SHA-256：
 
 ```text
-2a1318ae2b4fa519645e864eb5aca608d158eff90b38b9040f02ea4f8e5a3025
+arm64: 2a1318ae2b4fa519645e864eb5aca608d158eff90b38b9040f02ea4f8e5a3025
+amd64: 23fc11d598a5407b3738e86e186d44110cde98f89a650194948abd64891f2145
 ```
 
 DEB 不包含在 Git 仓库中。升级客户端时，需要审查安装脚本适配，并同步更新镜像标签和安装包校验值。
@@ -224,6 +245,11 @@ Compose 使用 `docker compose exec -T yunshu s6-svc -r /run/service/dante`。�
 Dante 与云枢运行在同一个容器中，使用 `external.rotation: route` 按当前路由选择出口。启动时读取实际接口，每 5 秒检查接口地址变化并重载配置。浏览器入口由 easy-novnc 提供，桌面使用 TigerVNC 和 flwm。
 
 构建时完成官方 `dpkg` 初始化，暂时延迟已审查的服务控制操作，完成后恢复原脚本。补入安装脚本缺失的 `PROCESS_NAME=yunshu`，并为截图组件提供带 `LIBJPEGTURBO_6.2` ABI 的 Debian bookworm ARM64 兼容库，保留其版本与版权记录。
+
+为避免客户端 `2.3.10.47` 在首次启动或返回企业代码页时携带失效的 `linux_state=__any__` 参数导致组织选择接口返回 `invalid param`，做了两处适配：
+
+- **启动期预写入**：`entrypoint.sh` 在拉起服务前调用 `init-yunshu-config.py`，将 `YUNSHU_CORP_CODE`（未传时回填 `/var/lib/yunshu/config/app_config.json` 中的 `corpcode`）合并写入 `/home/yunshu/.config/YunshuCross/config.json`。
+- **构建期 ASAR 修补**：`install-yunshu.sh` 调用 `patch-login-asar.py` 修补 `/opt/apps/yunshu/files/resources/app.asar` 中的 `dist/main/main.js`，同步刷新启动读取到的企业代码缓存变量 `K`，并移除跳转到 `/ui/corpCode.html` 时附加的 `osType`、`linux_device_id`、`linux_state` 参数（同时重算 ASAR 索引偏移与 SHA-256 校验元数据并记录到 `/usr/local/share/yunshu-install/login-asar-patch.txt`）。
 
 GUI 使用厂商服务已有的 `--disable-http2 --no-sandbox` 参数：实测 Docker 默认权限阻止 Chromium 创建沙箱 namespace。运行依赖包含系统和用户 D-Bus、AT-SPI、中文字体及必要动态库。
 

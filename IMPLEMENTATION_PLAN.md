@@ -247,13 +247,15 @@ yunshu-docker/
 │   ├── start-dante.sh
 │   ├── stop-services.sh
 │   ├── defer-build-services.py
+│   ├── init-yunshu-config.py
+│   ├── patch-login-asar.py
 │   ├── verify-container.py
 │   └── healthcheck.sh
 └── docs/
     └── verification.md
 ```
 
-`install-yunshu.sh` 记录包初始化的适配；`run-service.sh` 管理厂商程序及其他组件的启动环境；s6 负责长驻服务恢复，`start-dante.sh` 只负责接口变化后的配置更新。
+`install-yunshu.sh` 记录包初始化的适配；`patch-login-asar.py` 在构建期修补 `app.asar` 登录页参数并写入审计摘要；`init-yunshu-config.py` 在启动期预写入 `yunshuCorpcode`；`run-service.sh` 管理厂商程序及其他组件的启动环境；s6 负责长驻服务恢复，`start-dante.sh` 只负责接口变化后的配置更新。
 
 安装包通过被版本控制排除的 `installers/yunshu.deb` 提供给构建。`.env.example` 用于端口映射、桌面分辨率等启动配置，不存真实账号密码。
 

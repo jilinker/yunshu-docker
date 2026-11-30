@@ -3,7 +3,14 @@ set -euo pipefail
 package=${1:?DEB path is required}
 expected=${2:?SHA256 is required}
 printf '%s  %s\n' "$expected" "$package" | sha256sum -c -
-test "$(dpkg-deb -f "$package" Architecture)" = arm64
+# 按当前镜像架构校验安装包与动态库路径
+arch=$(dpkg --print-architecture)
+case "$arch" in
+    arm64) libdir=/usr/lib/aarch64-linux-gnu ;;
+    amd64) libdir=/usr/lib/x86_64-linux-gnu ;;
+    *) echo "Unsupported architecture: $arch" >&2; exit 1 ;;
+esac
+test "$(dpkg-deb -f "$package" Architecture)" = "$arch"
 test "$(dpkg-deb -f "$package" Package)" = yunshu
 record=/usr/local/share/yunshu-install
 mkdir -p "$record" /etc/systemd/system /etc/systemd/user /var/log
@@ -23,10 +30,12 @@ cp /var/log/yunshu.install.log "$record/backend-install.log"
 test -x /opt/apps/yunshu/files/bin/yunshu-daemon
 test -x /opt/apps/yunshu/files/bin/yunshu-updater
 test -x /opt/apps/yunshu/files/yunshu-cross
+# 修补登录窗口默认携带的失效参数并同步启动期企业代码缓存
+python3 /usr/local/bin/patch-login-asar.py /opt/apps/yunshu/files/resources/app.asar "$record"
 test -f /etc/systemd/system/yunshu-daemon.service
 test -f /etc/systemd/system/yunshu-updater.service
 test -f /etc/ld.so.conf.d/yunshu.conf
-test -f /usr/lib/aarch64-linux-gnu/libeagleaudithook.so
+test -f "$libdir/libeagleaudithook.so"
 test "$(stat -c %a /opt/apps/yunshu/files/chrome-sandbox)" = 4755
 ldconfig
 for program in /opt/apps/yunshu/files/yunshu-cross \

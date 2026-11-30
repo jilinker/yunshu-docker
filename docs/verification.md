@@ -66,3 +66,18 @@ failed to add forward: host: listen tcp4 127.0.0.1:7171: bind: address already i
 本次没有重建镜像，也没有新增常驻转发进程。恢复涉及原容器停止与启动、GUI 重新接入，以及仅重启 Dante。
 
 验证边界：浏览器访问 JumpServer 会跳转到 `roles-test.insta360.cn`。按照用户最新要求，已停止该认证域名的验证。上述 HTTP 200 证明 JumpServer 入口可达，不代表认证页面和登录后的完整功能已经验证。
+
+## 2026-11-30 登录 invalid param 修复与验证
+
+针对首次启动或点击返回企业代码页时组织选择接口报 `invalid param`（`invalid linux_state`）的问题，新增了启动期配置初始化脚本 [init-yunshu-config.py](../scripts/init-yunshu-config.py) 与构建期 ASAR 修补脚本 [patch-login-asar.py](../scripts/patch-login-asar.py)，并更新了 [entrypoint.sh](../scripts/entrypoint.sh)、[install-yunshu.sh](../scripts/install-yunshu.sh)、[compose.yaml](../compose.yaml) 与 [.env.example](../.env.example)。
+
+已完成验证：
+
+- Shell 与 Python 语法校验：`bash -n scripts/*.sh` 与 `python3 -m py_compile scripts/*.py` 通过。
+- Compose 配置校验：`docker compose config --quiet` 通过。
+- 配置初始化脚本用例：`init-yunshu-config.py` 在首次回填 `app_config.json`、保留已有配置键以及 `YUNSHU_CORP_CODE` 显式覆盖三种场景下结果符合预期。
+- ASAR 修补完整性校验：`patch-login-asar.py` 对镜像内 `app.asar` 执行修补后，128 个打包条目的偏移、长度及 SHA-256 校验全部一致，`dist/main/main.js` 已移除 `linux_state=__any__` 等失效参数并同步刷新变量 `K`。
+- 双架构完整构建与推送：`linux/amd64`、`linux/arm64` 已完成完整镜像构建并推送至 `crpi-bqdmpalw8hu6it5q.cn-shenzhen.personal.cr.aliyuncs.com/jaelinker_public/yunshu-docker:2.3.10.47` 与 `:latest`，`docker buildx imagetools inspect` 验证远端 manifest list digest 为 `sha256:8b5aaa0a55d44aa11cc13d93d1a6a3d58ff5f37b457a96e1b00406aee5614495`（包含 `linux/amd64` `@sha256:7fd04883094fd5d024a7e33862412e1783c1c0487744d872fcc0c4f3bc4dc0b4` 与 `linux/arm64` `@sha256:bedcb74badbecf825d26900c58d884f935b101d76354a37ed2d336e2b64bcfe6`）。
+- 双架构容器首次启动冒烟测试（`--device /dev/net/tun --cap-add NET_ADMIN`）：`linux/arm64` 与 `linux/amd64` 镜像启动后均通过 `healthcheck.sh`，`/home/yunshu/.config/YunshuCross/config.json` 均自动写入 `"yunshuCorpcode": "insta360"`，`YunshuCross/logs/main.log` 均直接发起 `/api/agent/v1/configs/ui?corp_code=insta360&corpCode=insta360` 并返回 `{"code":0,"message":"Success"}`。
+
+验证边界：未在 VNC 界面中完成交互式组织点击与后续企业 SSO 登录流程。

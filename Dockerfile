@@ -9,13 +9,20 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends libjpeg62-turbo \
     && dpkg-query -W -f='${Package} ${Version} ${Architecture}\n' libjpeg62-turbo > /out/libjpeg62-turbo.txt \
     && mkdir -p /out/libjpeg \
-    && cp -a /usr/lib/aarch64-linux-gnu/libjpeg.so.62* /out/libjpeg/
+    && case "$(dpkg --print-architecture)" in \
+        arm64) libdir=/usr/lib/aarch64-linux-gnu ;; \
+        amd64) libdir=/usr/lib/x86_64-linux-gnu ;; \
+        *) echo "Unsupported architecture: $(dpkg --print-architecture)" >&2; exit 1 ;; \
+    esac \
+    && cp -a "$libdir"/libjpeg.so.62* /out/libjpeg/
 
 FROM ubuntu:24.04
 ARG TARGETARCH
-ARG YUNSHU_DEB_SHA256=2a1318ae2b4fa519645e864eb5aca608d158eff90b38b9040f02ea4f8e5a3025
+ARG YUNSHU_DEB_SHA256=
+ARG YUNSHU_DEB_SHA256_ARM64=2a1318ae2b4fa519645e864eb5aca608d158eff90b38b9040f02ea4f8e5a3025
+ARG YUNSHU_DEB_SHA256_AMD64=23fc11d598a5407b3738e86e186d44110cde98f89a650194948abd64891f2145
 ENV DEBIAN_FRONTEND=noninteractive
-RUN test "$TARGETARCH" = arm64 \
+RUN case "$TARGETARCH" in arm64|amd64) ;; *) echo "Unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;; esac \
     && apt-get update \
     && apt-get install -y --no-install-recommends \
        x11-apps libglib2.0-bin libnss3 libnspr4 \
@@ -45,9 +52,25 @@ RUN if id ubuntu >/dev/null 2>&1; then \
     && (getent passwd socks >/dev/null || useradd -r -s /usr/sbin/nologin socks)
 COPY scripts/ /usr/local/bin/
 RUN chmod +x /usr/local/bin/*.sh
-COPY installers/yunshu.deb /var/tmp/yunshu.deb
-RUN /usr/local/bin/install-yunshu.sh /var/tmp/yunshu.deb "$YUNSHU_DEB_SHA256" \
-    && rm /var/tmp/yunshu.deb
+# 按目标架构绑定安装对应安装包避免把包体打入中间镜像层
+RUN --mount=type=bind,source=installers,target=/var/tmp/installers \
+    set -- /var/tmp/installers/*_"${TARGETARCH}"_*.deb; \
+    if [ "$#" -eq 1 ] && [ -f "$1" ]; then \
+        deb_path=$1; \
+    elif [ -f /var/tmp/installers/yunshu.deb ]; then \
+        deb_path=/var/tmp/installers/yunshu.deb; \
+    else \
+        echo "No installer found for TARGETARCH=$TARGETARCH" >&2; \
+        exit 1; \
+    fi; \
+    expected_sha256=$YUNSHU_DEB_SHA256; \
+    if [ -z "$expected_sha256" ]; then \
+        case "$TARGETARCH" in \
+            arm64) expected_sha256=$YUNSHU_DEB_SHA256_ARM64 ;; \
+            amd64) expected_sha256=$YUNSHU_DEB_SHA256_AMD64 ;; \
+        esac; \
+    fi; \
+    /usr/local/bin/install-yunshu.sh "$deb_path" "$expected_sha256"
 COPY --from=browser-builder /out/easy-novnc /usr/local/bin/easy-novnc
 COPY config/ /etc/yunshu/
 RUN for name in system-dbus session-dbus x11 window-manager yunshu-daemon yunshu-updater screenshot gui browser dante; do \
